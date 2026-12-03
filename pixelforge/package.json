@@ -1,0 +1,19 @@
+{
+  "name": "pixelforge",
+  "version": "1.0.0",
+  "description": "PixelForge — SPA-редактор растровой графики с сервером, базой данных и ролями",
+  "type": "module",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "seed": "node --disable-warning=ExperimentalWarning server/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
+    "coverage": "node --disable-warning=ExperimentalWarning --experimental-test-coverage --test tests/*.test.mjs",
+    "bench": "node --disable-warning=ExperimentalWarning tests/bench.mjs",
+    "e2e": "node tests/e2e.mjs",
+    "e2e:cloud": "node tests/e2e-cloud.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5"
+  }
+}

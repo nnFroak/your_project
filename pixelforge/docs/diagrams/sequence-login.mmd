@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    actor П as Пользователь
+    participant К as Клиент (auth.js / api.js)
+    participant С as Сервер (app.js)
+    participant Б as SQLite
+    П->>К: email + пароль
+    К->>С: POST /api/auth/login + X-Requested-With
+    С->>С: проверка CSRF, лимит попыток, валидация
+    С->>Б: SELECT * FROM users WHERE email = ?
+    Б-->>С: строка пользователя (или пусто)
+    С->>С: scrypt-проверка пароля (всегда, даже если email не найден)
+    alt пароль верный и пользователь не заблокирован
+        С->>Б: INSERT INTO sessions (SHA-256 токена, срок)
+        С-->>К: 200 + Set-Cookie: pf_session (HttpOnly, SameSite=Strict)
+        К-->>П: вход выполнен, имя в шапке
+    else ошибка
+        С-->>К: 401 (одинаковое сообщение) / 403 (заблокирован) / 429
+        К-->>П: сообщение об ошибке
+    end

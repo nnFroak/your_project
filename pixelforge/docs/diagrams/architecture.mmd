@@ -1,0 +1,22 @@
+flowchart LR
+    subgraph Browser["Браузер: SPA (HTML + CSS + ES-модули)"]
+        direction TB
+        UI["ui.js · input.js · router.js"]
+        ED["editor.js · layers.js · history.js<br/>tools.js · filters.js · raster.js"]
+        NET["api.js · auth.js · cloud.js<br/>gallery.js · admin.js"]
+        CV[("Canvas: слои")]
+        UI --> ED --> CV
+        UI --> NET
+    end
+    subgraph Server["Сервер Node.js (server/)"]
+        direction TB
+        APP["app.js: маршруты, CSRF,<br/>роли, заголовки безопасности"]
+        VAL["validate.js · security.js"]
+        DBM["db.js: миграции"]
+        APP --> VAL
+        APP --> DBM
+    end
+    DB[("SQLite<br/>users · sessions · projects")]
+    NET -- "REST/JSON + cookie HttpOnly" --> APP
+    Browser -. "статические файлы" .- APP
+    DBM --> DB

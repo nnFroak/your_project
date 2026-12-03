@@ -1,0 +1,32 @@
+erDiagram
+    USERS ||--o{ SESSIONS : "имеет (1:N)"
+    USERS ||--o{ PROJECTS : "владеет (1:N)"
+
+    USERS {
+        INTEGER id PK
+        TEXT email UK "NOT NULL, без учёта регистра"
+        TEXT name "2-50 символов"
+        TEXT password_hash "scrypt + соль"
+        TEXT role "user | admin"
+        INTEGER blocked "0 | 1"
+        TEXT created_at
+    }
+    SESSIONS {
+        INTEGER id PK
+        INTEGER user_id FK "ON DELETE CASCADE"
+        TEXT token_hash UK "SHA-256 токена"
+        TEXT expires_at
+        TEXT created_at
+    }
+    PROJECTS {
+        INTEGER id PK
+        INTEGER user_id FK "ON DELETE CASCADE"
+        TEXT title "1-80 символов"
+        INTEGER width "1-4096"
+        INTEGER height "1-4096"
+        TEXT data "JSON: слои PNG"
+        TEXT thumbnail "миниатюра"
+        INTEGER is_public "0 | 1"
+        TEXT created_at
+        TEXT updated_at
+    }

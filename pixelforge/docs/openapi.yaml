@@ -1,0 +1,420 @@
+openapi: 3.0.3
+info:
+  title: PixelForge API
+  version: 1.0.0
+  description: |
+    REST API графического редактора PixelForge: аккаунты, роли, облачное хранение работ, администрирование.
+
+    **Аутентификация.** После входа/регистрации сервер выставляет cookie `pf_session`
+    (HttpOnly, SameSite=Strict). Токен недоступен JavaScript, поэтому его нельзя украсть через XSS.
+
+    **Защита от CSRF.** Все запросы, кроме GET/HEAD, обязаны содержать заголовок
+    `X-Requested-With: PixelForge`; заголовок `Origin`, если он есть, должен совпадать с хостом сервера.
+
+    **Роли.** Гость (без cookie), `user`, `admin`. Права каждого метода указаны в описании.
+
+    **Ошибки.** Единый формат: `{"error": {"code": "...", "message": "...", "details": {...}}}`.
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: Auth
+    description: Регистрация, вход, выход
+  - name: Projects
+    description: Работы пользователя (CRUD) и публичная галерея
+  - name: Admin
+    description: Только для роли admin
+  - name: System
+
+paths:
+  /api/health:
+    get:
+      tags: [System]
+      summary: Проверка работоспособности
+      responses:
+        '200':
+          description: Сервер работает
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, example: ok } } }
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Регистрация (доступно гостю)
+      description: Создаёт пользователя с ролью `user` и сразу выполняет вход. Ограничение частоты запросов.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Аккаунт создан; в заголовке Set-Cookie — сессия
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Вход
+      description: |
+        При неверном email и при неверном пароле возвращается одинаковый ответ 401
+        (чтобы нельзя было узнать, зарегистрирован ли email). Заблокированный пользователь получает 403.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Вход выполнен
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Validation' }
+        '429': { $ref: '#/components/responses/TooMany' }
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Выход (сессия удаляется на сервере)
+      responses:
+        '200':
+          description: Выход выполнен
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Текущий пользователь
+      description: 'Для гостя возвращает {"user": null}.'
+      responses:
+        '200':
+          description: Текущий пользователь или null
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { allOf: [{ $ref: '#/components/schemas/User' }], nullable: true }
+
+  /api/projects:
+    get:
+      tags: [Projects]
+      summary: Список работ (поиск, пагинация)
+      description: |
+        `scope=mine` — свои работы (user, admin); `scope=public` — публичная галерея (все);
+        `scope=all` — все работы (только admin). Данные слоёв в список не входят — только миниатюры.
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [mine, public, all], default: mine } }
+        - { name: q, in: query, description: Поиск по части названия, schema: { type: string, maxLength: 80 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 12 } }
+      responses:
+        '200':
+          description: Страница результатов
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Projects]
+      summary: Создать работу — Create (user, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectInput' }
+      responses:
+        '201':
+          description: Работа создана
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRef' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMedia' }
+        '422': { $ref: '#/components/responses/Validation' }
+
+  /api/projects/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [Projects]
+      summary: Прочитать работу — Read
+      description: Владелец, администратор, а для публичных работ — любой посетитель. Чужая приватная работа даёт 404.
+      responses:
+        '200':
+          description: Работа с данными слоёв
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectFull' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Projects]
+      summary: Обновить работу — Update (владелец, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProjectInput' }
+      responses:
+        '200':
+          description: Работа обновлена
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectRef' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      tags: [Projects]
+      summary: Удалить работу — Delete (владелец, admin)
+      responses:
+        '200':
+          description: Работа удалена
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/admin/stats:
+    get:
+      tags: [Admin]
+      summary: Статистика системы (admin)
+      responses:
+        '200':
+          description: Сводные показатели
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stats' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: Список пользователей (admin)
+      parameters:
+        - { name: q, in: query, description: Поиск по email или имени, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Страница пользователей
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/admin/users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    patch:
+      tags: [Admin]
+      summary: Сменить роль / заблокировать (admin)
+      description: Блокировка немедленно удаляет все сессии пользователя. Менять собственную запись нельзя (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [user, admin] }
+                blocked: { type: boolean }
+      responses:
+        '200':
+          description: Обновлённый пользователь
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUser' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Validation' }
+    delete:
+      tags: [Admin]
+      summary: Удалить пользователя (admin)
+      description: Работы и сессии пользователя удаляются каскадно. Себя удалить нельзя (409).
+      responses:
+        '200':
+          description: Пользователь удалён
+          content:
+            application/json:
+              schema: { type: object, properties: { ok: { type: boolean } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: pf_session
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 2 }
+        email: { type: string, format: email, example: anna@example.com }
+        name: { type: string, example: Анна }
+        role: { type: string, enum: [user, admin] }
+    UserResponse:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+    RegisterRequest:
+      type: object
+      required: [email, name, password]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        name: { type: string, minLength: 2, maxLength: 50 }
+        password: { type: string, minLength: 8, maxLength: 72, description: Должен содержать буквы и цифры }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+    Layer:
+      type: object
+      required: [data]
+      properties:
+        name: { type: string, maxLength: 40 }
+        visible: { type: boolean }
+        opacity: { type: number, minimum: 0, maximum: 1 }
+        blend: { type: string, enum: [source-over, multiply, screen, overlay, darken, lighten, difference] }
+        data: { type: string, description: 'PNG в формате data:image/png;base64,...' }
+    ProjectData:
+      type: object
+      required: [app, width, height, layers]
+      properties:
+        app: { type: string, enum: [PixelForge] }
+        version: { type: integer }
+        width: { type: integer, minimum: 1, maximum: 4096 }
+        height: { type: integer, minimum: 1, maximum: 4096 }
+        activeIndex: { type: integer }
+        layers:
+          type: array
+          minItems: 1
+          maxItems: 30
+          items: { $ref: '#/components/schemas/Layer' }
+    ProjectInput:
+      type: object
+      required: [title, thumbnail, data]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 80 }
+        is_public: { type: boolean, default: false }
+        thumbnail: { type: string, description: 'PNG/JPEG data-URL, до 150 КБ' }
+        data: { $ref: '#/components/schemas/ProjectData' }
+    ProjectRef:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+    ProjectSummary:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        width: { type: integer }
+        height: { type: integer }
+        thumbnail: { type: string }
+        is_public: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        owner:
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+    ProjectFull:
+      allOf:
+        - $ref: '#/components/schemas/ProjectSummary'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/ProjectData' }
+    Page:
+      type: object
+      properties:
+        total: { type: integer }
+        page: { type: integer }
+        limit: { type: integer }
+        pages: { type: integer }
+    ProjectPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/ProjectSummary' }
+    AdminUser:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [user, admin] }
+        blocked: { type: boolean }
+        created_at: { type: string, format: date-time }
+        projects: { type: integer, description: Число работ пользователя }
+    UserPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/AdminUser' }
+    Stats:
+      type: object
+      properties:
+        users: { type: integer }
+        admins: { type: integer }
+        blocked: { type: integer }
+        newUsersWeek: { type: integer }
+        projects: { type: integer }
+        publicProjects: { type: integer }
+        storageBytes: { type: integer }
+        topUsers:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              name: { type: string }
+              projects: { type: integer }
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string, example: validation_error }
+            message: { type: string }
+            details: { type: object }
+  responses:
+    BadRequest: { description: Некорректный запрос, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: Требуется вход в систему, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Недостаточно прав / CSRF / учётная запись заблокирована, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: Не найдено, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: Конфликт (email занят, лимит работ, изменение себя), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    TooLarge: { description: Слишком большой запрос, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    UnsupportedMedia: { description: Ожидается application/json, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Validation: { description: Ошибка проверки данных, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    TooMany: { description: Слишком много попыток, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }

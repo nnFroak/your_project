@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelForge — графический редактор</title>
+  <meta name="description" content="Одностраничное веб-приложение (SPA) для работы с растровой графикой: слои, кисти, фильтры, история действий.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <a class="brand" href="#/editor"><span class="brand-mark" aria-hidden="true"></span>PixelForge</a>
+    <nav class="nav" aria-label="Разделы">
+      <a href="#/editor" data-route="editor">Редактор</a>
+      <a href="#/gallery" data-route="gallery">Работы</a>
+      <a href="#/admin" data-route="admin" id="nav-admin" hidden>Админ-панель</a>
+      <a href="#/help" data-route="help">Справка</a>
+      <a href="#/about" data-route="about">О проекте</a>
+    </nav>
+    <div class="auth" id="auth-box">
+      <span id="auth-user" class="auth-user" hidden></span>
+      <button id="btn-login" type="button">Войти</button>
+      <button id="btn-logout" type="button" hidden>Выйти</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ Редактор ============ -->
+    <section class="view editor" data-view="editor" id="view-editor">
+
+      <div class="actions">
+        <div class="group">
+          <button id="btn-new" type="button">Новый</button>
+          <button id="btn-open" type="button">Открыть…</button>
+          <button id="btn-add-image" type="button">Вставить слоем…</button>
+        </div>
+        <div class="group">
+          <button id="btn-open-project" type="button">Открыть проект</button>
+          <button id="btn-save-project" type="button">Сохранить проект</button>
+          <button id="btn-save-cloud" type="button" class="primary" title="Сохранить в вашу учётную запись">☁ В облако</button>
+          <span id="cloud-label" class="cloud-label" hidden></span>
+          <button id="btn-save-png" type="button" class="primary">Экспорт PNG</button>
+          <button id="btn-save-jpg" type="button">JPG</button>
+        </div>
+        <div class="group">
+          <button id="btn-undo" type="button" disabled>↶ Отменить</button>
+          <button id="btn-redo" type="button" disabled>↷ Повторить</button>
+        </div>
+        <div class="group zoom">
+          <button id="btn-zoom-out" type="button" aria-label="Уменьшить">−</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="btn-zoom-in" type="button" aria-label="Увеличить">+</button>
+          <button id="btn-zoom-fit" type="button">По размеру</button>
+        </div>
+      </div>
+
+      <aside class="tools" id="toolbar" aria-label="Инструменты">
+        <button type="button" data-tool="brush" title="Кисть (B)">Кисть<kbd>B</kbd></button>
+        <button type="button" data-tool="eraser" title="Ластик (E)">Ластик<kbd>E</kbd></button>
+        <button type="button" data-tool="fill" title="Заливка (G)">Заливка<kbd>G</kbd></button>
+        <button type="button" data-tool="eyedropper" title="Пипетка (I)">Пипетка<kbd>I</kbd></button>
+        <button type="button" data-tool="line" title="Линия (L)">Линия<kbd>L</kbd></button>
+        <button type="button" data-tool="rect" title="Прямоугольник (R)">Прямоуг.<kbd>R</kbd></button>
+        <button type="button" data-tool="ellipse" title="Эллипс (O)">Эллипс<kbd>O</kbd></button>
+        <button type="button" data-tool="move" title="Перемещение слоя (V)">Сдвиг<kbd>V</kbd></button>
+      </aside>
+
+      <div class="workspace" id="workspace">
+        <div class="stage" id="stage">
+          <canvas id="canvas-main"></canvas>
+          <canvas id="canvas-overlay"></canvas>
+        </div>
+      </div>
+
+      <aside class="side" aria-label="Панели">
+        <section class="panel">
+          <h2>Инструмент</h2>
+          <div class="row" id="row-color">
+            <label for="prop-color">Цвет</label>
+            <input type="color" id="prop-color" value="#1e1e1e">
+          </div>
+          <div class="swatches" id="swatches" aria-label="Палитра"></div>
+          <div class="row" id="row-size" data-for="brush eraser line rect ellipse">
+            <label for="prop-size">Размер</label>
+            <input type="range" id="prop-size" min="1" max="100" value="12">
+            <output id="prop-size-val">12</output>
+          </div>
+          <div class="row" id="row-opacity" data-for="brush eraser fill line rect ellipse">
+            <label for="prop-opacity">Непрозр.</label>
+            <input type="range" id="prop-opacity" min="1" max="100" value="100">
+            <output id="prop-opacity-val">100%</output>
+          </div>
+          <div class="row" id="row-tolerance" data-for="fill">
+            <label for="prop-tolerance">Допуск</label>
+            <input type="range" id="prop-tolerance" min="0" max="128" value="32">
+            <output id="prop-tolerance-val">32</output>
+          </div>
+          <div class="row" id="row-fill-shapes" data-for="rect ellipse">
+            <label for="prop-fill-shapes">Закрасить фигуру</label>
+            <input type="checkbox" id="prop-fill-shapes">
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Слои</h2>
+          <ul class="layers" id="layers-list" aria-label="Список слоёв"></ul>
+          <div class="btn-row">
+            <button type="button" id="btn-layer-add" title="Новый слой">＋</button>
+            <button type="button" id="btn-layer-dup" title="Дублировать слой">⧉</button>
+            <button type="button" id="btn-layer-up" title="Выше">↑</button>
+            <button type="button" id="btn-layer-down" title="Ниже">↓</button>
+            <button type="button" id="btn-layer-merge" title="Слить с нижним">⤓</button>
+            <button type="button" id="btn-layer-del" title="Удалить слой">🗑</button>
+          </div>
+          <div class="row">
+            <label for="layer-opacity">Непрозр.</label>
+            <input type="range" id="layer-opacity" min="0" max="100" value="100">
+            <output id="layer-opacity-val">100%</output>
+          </div>
+          <div class="row">
+            <label for="layer-blend">Режим</label>
+            <select id="layer-blend"></select>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Фильтры</h2>
+          <div class="filters" id="filters-list"></div>
+          <div class="btn-row">
+            <button type="button" id="btn-flip-h">Отразить ↔</button>
+            <button type="button" id="btn-flip-v">Отразить ↕</button>
+          </div>
+        </section>
+      </aside>
+
+      <footer class="status">
+        <span id="status-tool">Кисть</span>
+        <span id="status-pos">—</span>
+        <span id="status-size">—</span>
+        <span id="status-hint" class="hint"></span>
+      </footer>
+    </section>
+
+    <!-- ============ Мои работы / галерея ============ -->
+    <section class="view page" data-view="gallery" id="view-gallery" hidden>
+      <article class="wide">
+        <h1>Работы</h1>
+        <div class="tabs" role="tablist" aria-label="Раздел работ">
+          <button type="button" role="tab" data-scope="mine" aria-selected="true">Мои работы</button>
+          <button type="button" role="tab" data-scope="public" aria-selected="false">Публичная галерея</button>
+        </div>
+        <form id="gallery-search" class="search">
+          <input type="search" id="gallery-q" placeholder="Поиск по названию" maxlength="80" aria-label="Поиск по названию">
+          <button type="submit">Найти</button>
+        </form>
+        <p id="gallery-msg" class="muted" role="status"></p>
+        <div id="gallery-grid" class="cards"></div>
+        <div id="gallery-pager" class="pager"></div>
+      </article>
+    </section>
+
+    <!-- ============ Админ-панель ============ -->
+    <section class="view page" data-view="admin" id="view-admin" hidden>
+      <article class="wide">
+        <h1>Панель администратора</h1>
+        <div id="admin-stats" class="stats"></div>
+
+        <h2>Пользователи</h2>
+        <form id="admin-search" class="search">
+          <input type="search" id="admin-q" placeholder="Поиск по имени или email" maxlength="80" aria-label="Поиск пользователей">
+          <button type="submit">Найти</button>
+        </form>
+        <div class="table-wrap">
+          <table id="admin-users">
+            <thead><tr><th>ID</th><th>Email</th><th>Имя</th><th>Роль</th><th>Статус</th><th>Работ</th><th>Регистрация</th><th>Действия</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div id="admin-pager" class="pager"></div>
+
+        <h2>Модерация работ</h2>
+        <div id="admin-projects" class="cards"></div>
+        <div id="admin-projects-pager" class="pager"></div>
+      </article>
+    </section>
+
+    <!-- ============ Справка ============ -->
+    <section class="view page" data-view="help" id="view-help" hidden>
+      <article>
+        <h1>Справка</h1>
+        <h2>Быстрый старт</h2>
+        <ol>
+          <li>Выберите инструмент слева, цвет и размер — справа.</li>
+          <li>Рисуйте на холсте. Каждый слой — отдельный «лист»: рисуйте на активном слое, порядок и прозрачность меняйте в панели «Слои».</li>
+          <li>Ошибка? Нажмите <kbd>Ctrl</kbd>+<kbd>Z</kbd>. История хранит последние 50 действий.</li>
+          <li>Готово — «Экспорт PNG» (с прозрачностью) или «JPG». «Сохранить проект» сохраняет слои, чтобы продолжить работу позже.</li>
+        </ol>
+
+        <h2>Горячие клавиши</h2>
+        <table>
+          <thead><tr><th>Клавиша</th><th>Действие</th></tr></thead>
+          <tbody>
+            <tr><td><kbd>B</kbd> <kbd>E</kbd> <kbd>G</kbd> <kbd>I</kbd></td><td>Кисть, ластик, заливка, пипетка</td></tr>
+            <tr><td><kbd>L</kbd> <kbd>R</kbd> <kbd>O</kbd> <kbd>V</kbd></td><td>Линия, прямоугольник, эллипс, перемещение слоя</td></tr>
+            <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Уменьшить / увеличить размер кисти</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Отменить</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> или <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td>Повторить</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Экспорт в PNG</td></tr>
+            <tr><td><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd>, <kbd>Ctrl</kbd>+колесо</td><td>Масштаб, «по размеру»</td></tr>
+            <tr><td><kbd>Shift</kbd> при рисовании фигуры</td><td>Квадрат / круг / угол линии кратен 45°</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd></td><td>Вставить изображение из буфера обмена новым слоем</td></tr>
+          </tbody>
+        </table>
+
+        <h2>Советы</h2>
+        <ul>
+          <li>Перетащите файл изображения на холст — он появится новым слоем.</li>
+          <li>Заливка работает по активному слою; «допуск» определяет, насколько похожие цвета считаются одной областью.</li>
+          <li>Фильтры применяются к активному слою. Для размытия, яркости, контраста, насыщенности и порога есть предпросмотр.</li>
+          <li>Все данные обрабатываются в вашем браузере и никуда не отправляются.</li>
+        </ul>
+      </article>
+    </section>
+
+    <!-- ============ О проекте ============ -->
+    <section class="view page" data-view="about" id="view-about" hidden>
+      <article>
+        <h1>О проекте</h1>
+        <p>PixelForge — учебное одностраничное веб-приложение (SPA) для работы с растровой графикой.
+          Реализовано на чистых HTML, CSS и JavaScript (ES-модули) с использованием Canvas API, без фреймворков и внешних библиотек.</p>
+        <h2>Возможности</h2>
+        <ul>
+          <li>Инструменты: кисть, ластик, заливка, пипетка, линия, прямоугольник, эллипс, перемещение.</li>
+          <li>Слои: добавление, удаление, дублирование, порядок, видимость, прозрачность, режимы смешивания, слияние.</li>
+          <li>Фильтры: яркость, контраст, насыщенность, размытие, порог, ч/б, негатив, сепия, резкость, рельеф, контуры.</li>
+          <li>История действий (отмена/повтор), масштабирование, горячие клавиши.</li>
+          <li>Импорт: открытие, перетаскивание, вставка из буфера. Экспорт: PNG, JPG, проект (JSON со слоями).</li>
+        </ul>
+        <h2>Архитектура</h2>
+        <ul>
+          <li><code>editor.js</code> — ядро: документ, слои, история, импорт/экспорт.</li>
+          <li><code>layers.js</code> — слои и их композиция. <code>history.js</code> — паттерн «Команда».</li>
+          <li><code>tools.js</code> — инструменты. <code>filters.js</code>, <code>raster.js</code> — алгоритмы обработки пикселей (чистые функции, покрыты тестами).</li>
+          <li><code>ui.js</code>, <code>input.js</code>, <code>files.js</code>, <code>router.js</code> — интерфейс, ввод, файлы, маршрутизация.</li>
+        </ul>
+      </article>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</div>
+
+<!-- Диалог: вход / регистрация -->
+<dialog id="dlg-auth">
+  <form id="form-auth" novalidate>
+    <h2 id="auth-title">Вход</h2>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-mode="login" aria-selected="true">Вход</button>
+      <button type="button" role="tab" data-mode="register" aria-selected="false">Регистрация</button>
+    </div>
+    <div class="row" id="auth-name-row" hidden>
+      <label for="auth-name">Имя</label>
+      <input type="text" id="auth-name" maxlength="50" autocomplete="name">
+    </div>
+    <div class="row">
+      <label for="auth-email">Email</label>
+      <input type="email" id="auth-email" maxlength="254" autocomplete="email">
+    </div>
+    <div class="row">
+      <label for="auth-password">Пароль</label>
+      <input type="password" id="auth-password" maxlength="72" autocomplete="current-password">
+    </div>
+    <p class="muted small" id="auth-hint" hidden>Пароль: от 8 символов, буквы и цифры.</p>
+    <p id="auth-error" class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" id="auth-cancel">Отмена</button>
+      <button type="submit" id="auth-submit" class="primary">Войти</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Диалог: сохранение в облако -->
+<dialog id="dlg-cloud">
+  <form id="form-cloud">
+    <h2>Сохранить в облако</h2>
+    <div class="row">
+      <label for="cloud-title">Название</label>
+      <input type="text" id="cloud-title" maxlength="80" required>
+    </div>
+    <div class="row">
+      <label for="cloud-public">Публичная</label>
+      <input type="checkbox" id="cloud-public">
+      <span class="muted small">видна всем в галерее</span>
+    </div>
+    <div class="row" id="cloud-copy-row" hidden>
+      <label for="cloud-copy">Как копию</label>
+      <input type="checkbox" id="cloud-copy">
+    </div>
+    <p id="cloud-error" class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" id="cloud-cancel">Отмена</button>
+      <button type="submit" class="primary" id="cloud-submit">Сохранить</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Диалог: новый документ -->
+<dialog id="dlg-new">
+  <form method="dialog" id="form-new">
+    <h2>Новый документ</h2>
+    <div class="row">
+      <label for="new-width">Ширина, px</label>
+      <input type="number" id="new-width" min="1" max="4096" value="800" required>
+    </div>
+    <div class="row">
+      <label for="new-height">Высота, px</label>
+      <input type="number" id="new-height" min="1" max="4096" value="600" required>
+    </div>
+    <div class="row">
+      <label for="new-bg">Фон</label>
+      <select id="new-bg">
+        <option value="#ffffff">Белый</option>
+        <option value="#000000">Чёрный</option>
+        <option value="">Прозрачный</option>
+      </select>
+    </div>
+    <div class="dialog-actions">
+      <button type="submit" value="cancel">Отмена</button>
+      <button type="submit" value="ok" class="primary">Создать</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Диалог: параметры фильтра -->
+<dialog id="dlg-filter">
+  <div class="dialog-body">
+    <h2 id="filter-title">Фильтр</h2>
+    <div id="filter-params"></div>
+    <div class="dialog-actions">
+      <button type="button" id="filter-cancel">Отмена</button>
+      <button type="button" id="filter-ok" class="primary">Применить</button>
+    </div>
+  </div>
+</dialog>
+
+<input type="file" id="file-open-image" accept="image/*" hidden>
+<input type="file" id="file-add-image" accept="image/*" hidden>
+<input type="file" id="file-project" accept=".json,application/json" hidden>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
